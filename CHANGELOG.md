@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - **Metadata writes require a registered CI (issue #36)** — `set_ci_metadata` and `raven metadata add` now return `component not found` and save nothing when the CI ID is not in the inventory; register it with `raven ci add` first. Relationship targets may still be unregistered, and metadata already stored for unregistered CIs remains readable.
 
+### Security
+
+- **Go 1.26.12 is now the minimum version** — picks up standard library fixes in `net/http` and `crypto/x509` that affect code Raven calls.
+- **Repository hardening** — `SECURITY.md` explains how to report vulnerabilities privately, and CI actions are pinned to commit SHAs.
+
 ## [0.4.1] - 2026-09-20
 
 ### Added

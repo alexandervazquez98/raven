@@ -16,7 +16,7 @@ This guide is written for an AI agent executing the wiring end-to-end. It assume
 
 | Requirement | How to verify | Fallback |
 |---|---|---|
-| Go 1.26.3 or newer | `go version` | Install from `https://go.dev/dl/` |
+| Go 1.26.12 or newer | `go version` | Install from `https://go.dev/dl/` |
 | Raven repository cloned | `ls cmd/raven/main.go` | `git clone <raven-repo>` |
 | Open WebUI running and reachable | `curl -fsS http://localhost:3000/api/health` | Follow `https://docs.openwebui.com/getting-started/` |
 | Open WebUI admin access | Login as admin user | Required to register the MCP server |

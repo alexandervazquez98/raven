@@ -10,3 +10,6 @@ research/
 issue*-scout.md
 issue*-worker.md
 mcp-engram-research.md
+
+# Local memory exports may contain credentials
+chidoraven.json
