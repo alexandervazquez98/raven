@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Security
 
 - **Go 1.26.12 is now the minimum version** — picks up standard library fixes in `net/http` and `crypto/x509` that affect code Raven calls.
+- **`buger/jsonparser` updated to 1.1.2** — fixes a high-severity advisory in an indirect dependency; Raven does not call the affected code.
 - **Repository hardening** — `SECURITY.md` explains how to report vulnerabilities privately, and CI actions are pinned to commit SHAs.
 
 ## [0.4.1] - 2026-09-20
