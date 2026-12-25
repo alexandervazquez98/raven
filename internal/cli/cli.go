@@ -241,12 +241,7 @@ func runAliasAdd(args []string, configDir string, stdout, stderr io.Writer) erro
 		return err
 	}
 
-	blankNetwork := false
-	flags.Visit(func(f *flag.Flag) {
-		blankNetwork = blankNetwork || (f.Name == "network" && strings.TrimSpace(*network) == "")
-	})
-	if blankNetwork {
-		err := errors.New("--network cannot be blank")
+	if err := rejectBlankNetwork(flags); err != nil {
 		fmt.Fprintln(stderr, err)
 		return err
 	}
@@ -300,6 +295,18 @@ func runAliasAdd(args []string, configDir string, stdout, stderr io.Writer) erro
 	}
 	fmt.Fprintf(stdout, "added alias %s %s %s -> %s\n", alias.Source, alias.Type, alias.Value, alias.CIID)
 	return nil
+}
+
+// rejectBlankNetwork catches an explicit blank --network, such as an unset
+// shell variable, which would otherwise count as no network.
+func rejectBlankNetwork(flags *flag.FlagSet) error {
+	var err error
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "network" && strings.TrimSpace(f.Value.String()) == "" {
+			err = errors.New("--network cannot be blank")
+		}
+	})
+	return err
 }
 
 // ipConflictAdvice names steps that work for the aliases in conflict: an alias
@@ -395,6 +402,11 @@ func runAliasResolve(args []string, configDir string, stdout, stderr io.Writer) 
 	}
 	if flags.NArg() != 0 {
 		err := fmt.Errorf("alias resolve does not accept positional arguments: %s", strings.Join(flags.Args(), " "))
+		fmt.Fprintln(stderr, err)
+		return err
+	}
+
+	if err := rejectBlankNetwork(flags); err != nil {
 		fmt.Fprintln(stderr, err)
 		return err
 	}

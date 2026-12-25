@@ -145,3 +145,18 @@ func TestRunAliasAddRejectsBlankNetwork(t *testing.T) {
 		t.Fatalf("Stat(aliases) error = %v, want not exist", err)
 	}
 }
+
+func TestRunAliasResolveRejectsBlankNetwork(t *testing.T) {
+	configDir := seedTwoCIs(t)
+	mustCLI(t, configDir, addIP("SW-01", "nora", "--network", "north")...)
+	resolve := []string{"alias", "resolve", "--source", "nora", "--type", "ip", "--value", "192.0.2.50"}
+	for _, blank := range []string{"", "  "} {
+		stdout, stderr, err := runCLI(t, configDir, append(resolve, "--network", blank)...)
+		if err == nil || stdout != "" || !strings.Contains(stderr, "--network cannot be blank") {
+			t.Fatalf("Run(network %q) = %q, %q, %v, want blank network error", blank, stdout, stderr, err)
+		}
+	}
+	if got := mustCLI(t, configDir, resolve...); got != "SW-01\n" {
+		t.Fatalf("resolve without --network = %q, want SW-01", got)
+	}
+}
