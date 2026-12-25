@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **Networks for IP aliases (issue #35, second slice)** — `raven alias add` and `raven alias resolve` accept `--network`, and `ci_ref` and `resolve_ci_ref` accept `network`, so the same IP can belong to different CIs in separate networks. Without a network, an IP that matches several CIs in one source returns `ambiguous_ci_ref` and saves nothing. `raven alias conflicts` lists IPs already registered to several CIs.
+- **Networks for IP aliases (issue #35, second slice)** — `raven alias add` and `raven alias resolve` accept `--network`, and `ci_ref` and `resolve_ci_ref` accept `network`, so the same IP can belong to different CIs in separate networks. Without a network, an IP that matches several CIs in one source returns `ambiguous_ci_ref` and saves nothing. `raven alias conflicts` lists IPs already registered to several CIs. A `network` that is not a string is rejected.
 
 ### Changed
 
