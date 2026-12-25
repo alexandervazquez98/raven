@@ -193,7 +193,7 @@ Aliases are stored in `~/.config/raven/aliases.json` (overridable via the `--dat
 
 ### Same IP in several networks
 
-An IP belongs to one CI per network. `raven alias add` refuses an IP that is already registered to another CI, in any source, unless both aliases have different networks. Network names ignore case.
+An IP belongs to one CI per network. `raven alias add` refuses an IP that is already registered to another CI, in any source, unless both aliases have different networks. Network names ignore case. An assigned network cannot be changed.
 
 ```bash
 # Assign a network to the alias that already exists, then add the other CI.
@@ -206,6 +206,8 @@ raven alias resolve --source nora --type ip --value 192.0.2.50 --network south
 - `ci_ref` and `resolve_ci_ref` accept an optional `network`. When the source has that IP in several networks and none is given, Raven returns `ambiguous_ci_ref` with the candidates and saves nothing: ask the operator.
 - When `network` is given, it must match a registered network; otherwise the alias is not found.
 - Networks apply only to `ip` aliases.
+- IPs are compared by address, so `2001:db8::1` and `2001:DB8:0::1` are the same. Values that are not a plain IP address, such as `192.0.2.1/32` or `192.000.002.001`, are compared as text.
+- Update every Raven that shares the data before using networks: 0.5.0 and earlier drop them when they add an alias, and may fail to load the file.
 - Raven cannot remove an alias or move it to another CI yet.
 
 ## Current limitations

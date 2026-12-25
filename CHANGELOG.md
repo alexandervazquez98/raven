@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - **An IP can no longer be registered to two CIs by accident (issue #35, second slice)** — **behavior change:** `raven alias add` rejects an IP that belongs to another CI in any source, unless both aliases have different networks. Existing duplicates still load and resolve.
-- **Alias file format** — `aliases.json` entries may include `network`. Raven 0.5.0 and earlier ignore it, and cannot load the file when one source has the same IP for different CIs.
+- **Alias file format** — `aliases.json` entries may include `network`. Update every Raven that shares the file before using networks: 0.5.0 and earlier drop `network` when they add an alias, and cannot load the file when one source has the same IP more than once.
 
 ## [0.5.0] - 2026-12-25
 

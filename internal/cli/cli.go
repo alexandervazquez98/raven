@@ -241,6 +241,16 @@ func runAliasAdd(args []string, configDir string, stdout, stderr io.Writer) erro
 		return err
 	}
 
+	blankNetwork := false
+	flags.Visit(func(f *flag.Flag) {
+		blankNetwork = blankNetwork || (f.Name == "network" && strings.TrimSpace(*network) == "")
+	})
+	if blankNetwork {
+		err := errors.New("--network cannot be blank")
+		fmt.Fprintln(stderr, err)
+		return err
+	}
+
 	alias := domain.Alias{
 		CIID:    *ciID,
 		Source:  *source,
@@ -272,7 +282,7 @@ func runAliasAdd(args []string, configDir string, stdout, stderr io.Writer) erro
 	if err != nil {
 		var conflict *domain.IPConflictError
 		if errors.As(err, &conflict) {
-			err = fmt.Errorf("%w. If they are in separate networks, give each alias its own --network: repeat `raven alias add` for the existing alias with --network, then add this one", err)
+			err = fmt.Errorf("%w. %s", err, ipConflictAdvice(conflict))
 		}
 		fmt.Fprintln(stderr, err)
 		return err
@@ -290,6 +300,28 @@ func runAliasAdd(args []string, configDir string, stdout, stderr io.Writer) erro
 	}
 	fmt.Fprintf(stdout, "added alias %s %s %s -> %s\n", alias.Source, alias.Type, alias.Value, alias.CIID)
 	return nil
+}
+
+// ipConflictAdvice names steps that work for the aliases in conflict: an alias
+// without a network can get one, but an assigned network cannot change.
+func ipConflictAdvice(conflict *domain.IPConflictError) string {
+	var assign, taken []string
+	for _, alias := range conflict.Existing {
+		if alias.Network == "" {
+			assign = append(assign, fmt.Sprintf("raven alias add --ci-id %s --source %s --type ip --value %s --network <network>", alias.CIID, alias.Source, alias.Value))
+		} else if !slices.Contains(taken, alias.Network) {
+			taken = append(taken, alias.Network)
+		}
+	}
+	advice := "If they are in separate networks, "
+	if len(assign) > 0 {
+		advice += "assign one to the existing alias: " + strings.Join(assign, "; ") + ". Then "
+	}
+	advice += "add this alias with "
+	if len(taken) > 0 {
+		return advice + "a --network other than " + strings.Join(taken, ", ")
+	}
+	return advice + "a different --network"
 }
 
 func runAliasList(args []string, configDir string, stdout, stderr io.Writer) error {

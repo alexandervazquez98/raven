@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 type AliasType string
@@ -41,6 +42,7 @@ var (
 	ErrDuplicateAliasKey       = errors.New("alias already exists")
 	ErrConflictingAliasMapping = errors.New("alias conflicts with existing ci id")
 	ErrAliasNetworkRequiresIP  = errors.New("alias network is only supported for type ip")
+	ErrInvalidAliasNetwork     = errors.New("alias network cannot contain control characters")
 	ErrAliasNotFound           = errors.New("alias not found")
 )
 
@@ -72,6 +74,9 @@ func (a Alias) Validate() error {
 	}
 	if a.Network != "" && a.Type != AliasTypeIP {
 		return ErrAliasNetworkRequiresIP
+	}
+	if strings.ContainsFunc(a.Network, unicode.IsControl) {
+		return ErrInvalidAliasNetwork
 	}
 	return nil
 }
@@ -123,31 +128,35 @@ func (r *AliasRegistry) Resolve(key AliasKey) (string, error) {
 	if err := key.Validate(); err != nil {
 		return "", err
 	}
-	if key.Network != "" {
-		alias, exists := r.aliases[key]
-		if !exists {
-			return "", fmt.Errorf("%w in network %q", ErrAliasNotFound, key.Network)
-		}
-		return alias.CIID, nil
-	}
-
 	var candidates []Alias
-	ambiguous := false
-	for candidate, alias := range r.aliases {
-		candidate.Network = ""
-		if candidate == key {
-			candidates = append(candidates, alias)
-			ambiguous = ambiguous || alias.CIID != candidates[0].CIID
+	ambiguous, networked := false, false
+	for _, alias := range r.aliases {
+		if alias.Source != key.Source || alias.Type != key.Type || !sameAliasValue(key.Type, alias.Value, key.Value) {
+			continue
 		}
+		if key.Network != "" && alias.Network != key.Network {
+			continue
+		}
+		candidates = append(candidates, alias)
+		ambiguous = ambiguous || alias.CIID != candidates[0].CIID
+		networked = networked || alias.Network != ""
 	}
 	if len(candidates) == 0 {
+		if key.Network != "" {
+			return "", fmt.Errorf("%w in network %q", ErrAliasNotFound, key.Network)
+		}
 		return "", ErrAliasNotFound
 	}
-	if ambiguous {
-		SortAliases(candidates)
-		return "", &AmbiguousAliasError{Candidates: candidates}
+	if !ambiguous {
+		return candidates[0].CIID, nil
 	}
-	return candidates[0].CIID, nil
+	// Stored duplicates that differ only in IP notation predate networks and
+	// keep resolving by exact value.
+	if exact, exists := r.aliases[key]; exists && !networked {
+		return exact.CIID, nil
+	}
+	SortAliases(candidates)
+	return "", &AmbiguousAliasError{Candidates: candidates}
 }
 
 func (r *AliasRegistry) List() []Alias {

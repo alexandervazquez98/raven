@@ -139,3 +139,44 @@ func TestAliasRegistryIPConflicts(t *testing.T) {
 		t.Fatalf("IPConflicts() = %#v, want the two 192.0.2.50 aliases", got)
 	}
 }
+
+func TestAliasNetworkRejectsControlCharacters(t *testing.T) {
+	if err := ipAlias("SW-01", "nora", "192.0.2.50", "north\tsouth").Validate(); !errors.Is(err, ErrInvalidAliasNetwork) {
+		t.Fatalf("Validate() error = %v, want %v", err, ErrInvalidAliasNetwork)
+	}
+}
+
+func TestAliasRegistryTreatsIPNotationsAsOneAddress(t *testing.T) {
+	key := AliasKey{Source: "nora", Type: AliasTypeIP, Value: "2001:DB8:0::1"}
+	registry := registryWith(t, ipAlias("SW-01", "nora", "2001:db8::1", "north"), ipAlias("RTR-01", "nora", "2001:DB8::1", "south"))
+	var ambiguous *AmbiguousAliasError
+	if _, err := registry.Resolve(AliasKey{Source: "nora", Type: AliasTypeIP, Value: "2001:db8::1"}); !errors.As(err, &ambiguous) {
+		t.Fatalf("Resolve(no network) error = %v, want *AmbiguousAliasError", err)
+	}
+	key.Network = "south"
+	if got, err := registry.Resolve(key); err != nil || got != "RTR-01" {
+		t.Fatalf("Resolve(south) = %q, %v, want RTR-01", got, err)
+	}
+
+	registry = registryWith(t, ipAlias("SW-01", "nora", "2001:db8::1", ""))
+	if assigned, err := registry.Register(ipAlias("SW-01", "nora", "2001:DB8::1", "north")); err != nil || !assigned {
+		t.Fatalf("Register(other notation) = %v, %v, want assigned", assigned, err)
+	}
+	if got := registry.List(); len(got) != 1 || got[0].Value != "2001:db8::1" || got[0].Network != "north" {
+		t.Fatalf("List() = %#v, want the stored alias with its network", got)
+	}
+
+	registry = registryWith(t, ipAlias("SW-01", "nora", "192.0.2.50", ""))
+	if _, err := registry.Register(ipAlias("RTR-01", "ng", "::ffff:192.0.2.50", "")); !errors.Is(err, ErrConflictingAliasMapping) {
+		t.Fatalf("Register(mapped IPv4) error = %v, want conflict", err)
+	}
+}
+
+func TestAliasRegistryKeepsResolvingStoredDuplicatesByNotation(t *testing.T) {
+	registry := registryWith(t, ipAlias("SW-01", "nora", "2001:db8::1", ""), ipAlias("RTR-01", "nora", "2001:DB8::1", ""))
+	for value, want := range map[string]string{"2001:db8::1": "SW-01", "2001:DB8::1": "RTR-01"} {
+		if got, err := registry.Resolve(AliasKey{Source: "nora", Type: AliasTypeIP, Value: value}); err != nil || got != want {
+			t.Fatalf("Resolve(%s) = %q, %v, want %q", value, got, err, want)
+		}
+	}
+}

@@ -36,14 +36,16 @@ type AmbiguousAliasError struct {
 
 func (e *AmbiguousAliasError) Error() string {
 	candidates := make([]string, 0, len(e.Candidates))
+	advice := ""
 	for _, alias := range e.Candidates {
 		network := alias.Network
 		if network == "" {
 			network = "no network"
+			advice = "; aliases with no network need one assigned first"
 		}
 		candidates = append(candidates, fmt.Sprintf("%s (%s)", network, alias.CIID))
 	}
-	return "alias matches several networks, specify one: " + strings.Join(candidates, ", ")
+	return "alias matches several networks, specify one: " + strings.Join(candidates, ", ") + advice
 }
 
 // Register adds an alias chosen by an operator. Unlike Add, which also loads
@@ -58,36 +60,40 @@ func (r *AliasRegistry) Register(alias Alias) (assigned bool, err error) {
 		return false, err
 	}
 
-	unassigned := alias.Key()
-	unassigned.Network = ""
-	current, hasUnassigned := r.aliases[unassigned]
-	assigned = alias.Network != "" && hasUnassigned && current.CIID == alias.CIID
+	var unassigned *Alias
+	for _, existing := range r.List() {
+		if existing.Type != AliasTypeIP || existing.CIID != alias.CIID || existing.Source != alias.Source ||
+			!sameAliasValue(AliasTypeIP, existing.Value, alias.Value) {
+			continue
+		}
+		if alias.Network == "" || existing.Network == alias.Network {
+			return false, ErrDuplicateAliasKey
+		}
+		if existing.Network == "" {
+			unassigned = &existing
+		}
+	}
 
 	conflict := &IPConflictError{Requested: alias}
 	for _, existing := range r.List() {
-		if existing.Type != AliasTypeIP {
-			continue
-		}
-		if existing.CIID == alias.CIID {
-			sameEntry := existing.Source == alias.Source && existing.Value == alias.Value
-			if sameEntry && (alias.Network == "" || existing.Network == alias.Network) {
-				return false, ErrDuplicateAliasKey
-			}
+		if existing.Type != AliasTypeIP || existing.CIID == alias.CIID || !ipClash(existing, alias) {
 			continue
 		}
 		// Assigning a network never makes an existing duplicate worse, so only
 		// the same network blocks it. Otherwise duplicates could not be fixed.
-		if ipClash(existing, alias) && (!assigned || existing.Network == alias.Network) {
+		if unassigned == nil || existing.Network == alias.Network {
 			conflict.Existing = append(conflict.Existing, existing)
 		}
 	}
 	if len(conflict.Existing) > 0 {
 		return false, conflict
 	}
-	if assigned {
-		delete(r.aliases, unassigned)
+	if unassigned == nil {
+		return false, r.Add(alias)
 	}
-	return assigned, r.Add(alias)
+	delete(r.aliases, unassigned.Key())
+	unassigned.Network = alias.Network
+	return true, r.Add(*unassigned)
 }
 
 // IPConflicts lists the IP aliases that clash with an alias of another CI,
@@ -112,13 +118,22 @@ func (r *AliasRegistry) IPConflicts() []Alias {
 // ipClash reports whether two IP aliases may be the same address. A missing
 // network can be any network.
 func ipClash(a, b Alias) bool {
-	return comparableIP(a.Value) == comparableIP(b.Value) &&
+	return sameAliasValue(AliasTypeIP, a.Value, b.Value) &&
 		(a.Network == "" || b.Network == "" || a.Network == b.Network)
+}
+
+// sameAliasValue compares IPs by address, so notation does not matter, and
+// every other type exactly.
+func sameAliasValue(aliasType AliasType, a, b string) bool {
+	if aliasType == AliasTypeIP {
+		return comparableIP(a) == comparableIP(b)
+	}
+	return a == b
 }
 
 func comparableIP(value string) string {
 	if addr, err := netip.ParseAddr(value); err == nil {
-		return addr.String()
+		return addr.Unmap().String()
 	}
-	return strings.ToLower(value)
+	return value
 }

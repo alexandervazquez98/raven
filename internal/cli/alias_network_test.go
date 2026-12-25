@@ -108,3 +108,40 @@ func TestRunAliasConflictsListsAndFixesExistingDuplicates(t *testing.T) {
 		t.Fatalf("conflicts = %q, want none after assigning networks", got)
 	}
 }
+
+func TestRunAliasAddConflictAdvice(t *testing.T) {
+	tests := []struct {
+		name     string
+		existing []string
+		add      []string
+		want     string
+		unwanted string
+	}{
+		{"existing without network", nil, nil, "raven alias add --ci-id SW-01 --source nora --type ip --value 192.0.2.50 --network <network>", ""},
+		{"same network", []string{"--network", "north"}, []string{"--network", "north"}, "a --network other than north", "raven alias add"},
+		{"new alias without network", []string{"--network", "north"}, nil, "a --network other than north", "raven alias add"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			configDir := seedTwoCIs(t)
+			mustCLI(t, configDir, addIP("SW-01", "nora", tt.existing...)...)
+			_, stderr, err := runCLI(t, configDir, addIP("RTR-01", "next-gen", tt.add...)...)
+			if err == nil || !strings.Contains(stderr, tt.want) {
+				t.Fatalf("stderr = %q, want %q", stderr, tt.want)
+			}
+			if tt.unwanted != "" && strings.Contains(stderr, tt.unwanted) {
+				t.Fatalf("stderr = %q, must not suggest %q", stderr, tt.unwanted)
+			}
+		})
+	}
+}
+
+func TestRunAliasAddRejectsBlankNetwork(t *testing.T) {
+	configDir := seedTwoCIs(t)
+	if _, stderr, err := runCLI(t, configDir, addIP("SW-01", "nora", "--network", "  ")...); err == nil || !strings.Contains(stderr, "--network") {
+		t.Fatalf("Run(blank network) = %v, %q, want error", err, stderr)
+	}
+	if _, err := os.Stat(app.AliasesPath(configDir)); !os.IsNotExist(err) {
+		t.Fatalf("Stat(aliases) error = %v, want not exist", err)
+	}
+}
