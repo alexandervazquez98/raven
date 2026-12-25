@@ -53,14 +53,36 @@ Initial tools:
 
 `record_event` follows the same identity rule as CLI ingest: use `ci_id` only when it is already a Raven canonical ID; otherwise pass upstream identifiers as `ci_ref`.
 
-Send `observed_ci` (`category`, `serial_number`) when the source reports it; never infer it from event text. If Raven returns `identity_conflict`, nothing was saved: ask the operator how to proceed. On success, `identity.status` is `verified` or `unverified`; an `unverified` event was not checked. `raven event ingest` accepts `observed_ci` too and fails on a mismatch.
-
 `list_cis` accepts four optional filter parameters that compose with AND semantics. Omit them (or pass empty values) to keep the default unfiltered behavior.
 
 - `category` (string): exact-match filter on `Component.Category` (for example `network`, `hardware`).
 - `prefix` (string): case-sensitive prefix filter on `ci_id` (for example `TWR-`).
 - `query` (string): case-insensitive substring search across `ci_id`, `model`, and `notes`.
 - `limit` (number): maximum number of CIs to return after filtering. `0` or negative means no cap.
+
+### Observed identity check
+
+An IP can move to another device. Send `observed_ci` with `record_event` when the source reports any of its fields; never infer them from event text. `raven event ingest` accepts it too.
+
+| Field | Compared with | Match | Mismatch |
+|---|---|---|---|
+| `serial_number` | Registered serial number | `verified` | Conflict |
+| `mac` | MAC aliases, any source | `verified` | Conflict if registered only to other CIs |
+| `hostname` | Hostname aliases, any source | `partial` | Conflict if registered only to other CIs |
+| `category` | Registered category | `partial` | Conflict |
+
+Any mismatch returns `identity_conflict` and saves nothing: ask the operator how to proceed. For a MAC or hostname, `observed_belongs_to` names the CIs it is registered to. Otherwise the event is saved and `identity.status` is the strongest match, or `unverified` when nothing could be compared.
+
+Limits:
+
+- `partial` and `unverified` events are saved, so they can still be on the wrong CI. Tell the operator.
+- A field with nothing registered to compare is skipped. Register serial numbers with `raven ci add`, and MACs and hostnames with `raven alias add`.
+- A MAC also registered to another CI gives `partial`, because it does not identify one device.
+- Categories are compared as text, ignoring case: a CI registered as `network` conflicts with an observed `switch`.
+- A misspelled field name, such as `serial`, is ignored.
+- `raven event ingest` fails on a conflict but does not print the identity status.
+- `raven event capture` does not check identity.
+- The same IP registered to different CIs by different sources is not detected.
 
 ## Command patterns
 

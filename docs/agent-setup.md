@@ -69,7 +69,7 @@ The server provides these tools:
 
 Use canonical Raven `ci_id` values when already known. If an agent only has an upstream ID, IP, hostname, serial, or MAC address, pass it as a `ci_ref` alias object; upstream IDs are not canonical Raven IDs. next-gen CI IDs are upstream references, not Raven CI IDs, and must be represented as `source=next-gen type=ci_id value=<nextgen_ci_id>` before resolution through Raven aliases.
 
-Send `observed_ci` (`category`, `serial_number`) to `record_event` when the source reports it. On `identity_conflict` nothing is saved, so ask the operator. An `identity.status` of `unverified` means the event was not checked.
+Send `observed_ci` (`category`, `serial_number`, `mac`, `hostname`) to `record_event` when the source reports it. On `identity_conflict` nothing is saved, so ask the operator. An `identity.status` of `partial` means only category or hostname matched; `unverified` means the event was not checked. See [Observed identity check](ai-usage.md#observed-identity-check).
 
 Raven also exposes a read-only next-gen MCP server for incident enrichment:
 

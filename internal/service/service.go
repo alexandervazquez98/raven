@@ -162,7 +162,13 @@ func (s Service) RecordEventWithIdentity(input RecordEventInput) (domain.Event, 
 	if err != nil {
 		return domain.Event{}, IdentityResult{}, err
 	}
-	identity, err := checkIdentity(component, input.ObservedCI, usedRef)
+	var aliases []domain.Alias
+	if input.ObservedCI != nil && input.ObservedCI.needsAliases() {
+		if aliases, _, err = s.loadAliasRegistry(); err != nil {
+			return domain.Event{}, IdentityResult{}, err
+		}
+	}
+	identity, err := checkIdentity(component, aliases, input.ObservedCI, usedRef)
 	if err != nil {
 		return domain.Event{}, IdentityResult{}, err
 	}

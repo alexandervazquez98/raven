@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **Observed identity check on `record_event` (issue #35, first slice)** — `record_event` and `raven event ingest` accept an optional `observed_ci` object (`category`, `serial_number`). A mismatch with the registered CI saves nothing; MCP returns an `identity_conflict` error with structured details. Successful `record_event` responses add `identity.status` (`verified` or `unverified`) and `identity.compared_fields`. The observed data is not persisted.
+- **Observed identity check on `record_event` (issue #35, first slice)** — `record_event` and `raven event ingest` accept an optional `observed_ci` object (`category`, `serial_number`, `mac`, `hostname`). A mismatch with the registered CI, or a MAC or hostname registered to another CI, saves nothing; MCP returns an `identity_conflict` error with structured details. Successful `record_event` responses add `identity.status` (`verified`, `partial`, or `unverified`) and `identity.compared_fields`. The observed data is not persisted. Limits are listed in `docs/ai-usage.md`.
 
 ### Changed
 

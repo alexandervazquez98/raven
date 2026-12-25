@@ -207,6 +207,8 @@ func observedCISchemaProperties() map[string]any {
 	return map[string]any{
 		"category":      map[string]any{"type": "string", "description": "Observed device category, for example switch or router."},
 		"serial_number": map[string]any{"type": "string", "description": "Observed serial number."},
+		"mac":           map[string]any{"type": "string", "description": "Observed MAC address, in any common notation."},
+		"hostname":      map[string]any{"type": "string", "description": "Observed hostname."},
 	}
 }
 
@@ -345,6 +347,7 @@ type identityConflict struct {
 	Registered       service.RegisteredCI `json:"registered"`
 	Observed         service.ObservedCI   `json:"observed"`
 	MismatchedFields []string             `json:"mismatched_fields"`
+	BelongsTo        map[string][]string  `json:"observed_belongs_to,omitempty"`
 	CIRef            *service.CIRef       `json:"ci_ref,omitempty"`
 	Options          []string             `json:"options"`
 }
@@ -361,6 +364,7 @@ func identityConflictResult(conflict *service.IdentityConflictError) *mcp.CallTo
 		Registered:       conflict.Registered,
 		Observed:         conflict.Observed,
 		MismatchedFields: conflict.MismatchedFields,
+		BelongsTo:        conflict.ObservedBelongsTo,
 		CIRef:            conflict.CIRef,
 		Options:          options,
 	}, text)

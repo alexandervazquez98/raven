@@ -84,14 +84,14 @@ func TestNewServerRegistersAgentTools(t *testing.T) {
 		t.Fatalf("record_event observed_ci additionalProperties = %#v, want false", observedCI["additionalProperties"])
 	}
 	observedProps, _ := observedCI["properties"].(map[string]any)
-	for _, field := range []string{"category", "serial_number"} {
+	for _, field := range []string{"category", "serial_number", "mac", "hostname"} {
 		property, ok := observedProps[field].(map[string]any)
 		if !ok || property["type"] != "string" {
 			t.Fatalf("record_event observed_ci.%s schema = %#v, want string", field, observedProps[field])
 		}
 	}
-	if len(observedProps) != 2 || observedCI["required"] != nil || contains(recordTool.InputSchema.Required, "observed_ci") {
-		t.Fatalf("record_event observed_ci = %#v, want two optional fields", observedCI)
+	if len(observedProps) != 4 || observedCI["required"] != nil || contains(recordTool.InputSchema.Required, "observed_ci") {
+		t.Fatalf("record_event observed_ci = %#v, want four optional fields", observedCI)
 	}
 
 	resolveTool := tools[ToolResolveCIRef].Tool
@@ -872,6 +872,7 @@ func TestMCPRecordEventReportsIdentityStatus(t *testing.T) {
 		compared []any
 	}{
 		{name: "match", observed: map[string]any{"category": " SWITCH ", "serial_number": "ssn-1"}, status: "verified", compared: []any{"category", "serial_number"}},
+		{name: "category only", observed: map[string]any{"category": "switch"}, status: "partial", compared: []any{"category"}},
 		{name: "no observed data", observed: nil, status: "unverified", compared: []any{}},
 		{name: "blank observed", observed: map[string]any{"category": "  "}, status: "unverified", compared: []any{}},
 	}
@@ -976,4 +977,33 @@ func contains(values []string, want string) bool {
 		}
 	}
 	return false
+}
+
+func TestMCPRecordEventConflictNamesOwnerOfObservedMAC(t *testing.T) {
+	configDir := t.TempDir()
+	seedSwitchAndRouter(t, configDir)
+	if err := storage.SaveAliases(app.AliasesPath(configDir), []domain.Alias{
+		{CIID: "SW-01", Source: "nora", Type: domain.AliasTypeIP, Value: "192.0.2.50"},
+		{CIID: "RTR-01", Source: "next-gen", Type: domain.AliasTypeMAC, Value: "00:1a:2b:3c:4d:ff"},
+	}); err != nil {
+		t.Fatalf("SaveAliases() error = %v, want nil", err)
+	}
+	tools := NewServer(ServerConfig{ConfigDir: configDir}).ListTools()
+	before := readDataFiles(t, configDir)
+
+	result := callTool(t, tools[ToolRecordEvent].Handler, recordArgs("mac-1", map[string]any{
+		"ci_ref":      map[string]any{"source": "nora", "type": "ip", "value": "192.0.2.50"},
+		"observed_ci": map[string]any{"mac": "00-1A-2B-3C-4D-FF"},
+	}))
+
+	if !result.IsError || !strings.Contains(resultText(result), "RTR-01") {
+		t.Fatalf("result = %s, want conflict naming RTR-01", resultText(result))
+	}
+	got := structuredJSON(t, result)
+	if want := map[string]any{"mac": []any{"RTR-01"}}; !reflect.DeepEqual(got["observed_belongs_to"], want) {
+		t.Fatalf("observed_belongs_to = %#v, want %#v", got["observed_belongs_to"], want)
+	}
+	if after := readDataFiles(t, configDir); !reflect.DeepEqual(after, before) {
+		t.Fatalf("data files changed: %#v, want %#v", after, before)
+	}
 }

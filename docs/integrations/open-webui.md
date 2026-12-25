@@ -175,7 +175,7 @@ Inputs (all required unless marked optional):
 |---|---|---|---|
 | `ci_id` | string | conditional | Canonical Raven CI ID. Provide when known. |
 | `ci_ref` | object | conditional | `{source, type, value}` to resolve upstream. Provide when `ci_id` is unknown. |
-| `observed_ci` | object | optional | `{category, serial_number}` as reported by the source. On a mismatch with the registered CI, returns `identity_conflict` and saves nothing. |
+| `observed_ci` | object | optional | `{category, serial_number, mac, hostname}` as reported by the source; each field is optional. On a mismatch with the registered CI, returns `identity_conflict` and saves nothing. |
 | `type` | string | yes | One of: `observation`, `diagnosis`, `network_alert`, `incident`, `resolution`, or any operator-approved value |
 | `severity` | string | yes | One of: `info`, `warning`, `critical` (free-form allowed) |
 | `summary` | string | yes | Short, operator-readable, single sentence |
@@ -189,7 +189,7 @@ Inputs (all required unless marked optional):
 | `ingested_at` | string | optional | Raven fills when omitted |
 | `raw` | string | optional | Raw source evidence |
 
-Returns: the saved `event` and `identity.status`: `verified`, or `unverified` when nothing was checked.
+Returns: the saved `event` and `identity.status`: `verified` (serial number or MAC matched), `partial` (only category or hostname matched), or `unverified` (nothing was checked).
 Exactly one of `ci_id` or `ci_ref` must be present. Exactly one of `external_id` or `dedup_key` must be present.
 Not idempotent. Use `dedup_key` to make replays safe.
 
