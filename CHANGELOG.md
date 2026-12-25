@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Observed identity check on `record_event` (issue #35, first slice)** — `record_event` and `raven event ingest` accept an optional `observed_ci` object (`category`, `serial_number`, `mac`, `hostname`). A mismatch with the registered CI, or a MAC or hostname registered to another CI, saves nothing; MCP returns an `identity_conflict` error with structured details. Successful `record_event` responses add `identity.status` (`verified`, `partial`, or `unverified`) and `identity.compared_fields`. The observed data is not persisted. Limits are listed in `docs/ai-usage.md`.
+
 ### Changed
 
 - **Metadata writes require a registered CI (issue #36)** — `set_ci_metadata` and `raven metadata add` now return `component not found` and save nothing when the CI ID is not in the inventory; register it with `raven ci add` first. Relationship targets may still be unregistered, and metadata already stored for unregistered CIs remains readable.

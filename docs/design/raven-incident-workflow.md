@@ -50,6 +50,10 @@ The skill should think in terms of small tools/actions, even when the first impl
 | Read metadata | `get_ci_metadata` | (no CLI fallback yet) | Read attributes/relationships sidecar for a known CI. |
 | Upsert metadata | `set_ci_metadata` | (no CLI fallback yet) | Replace attributes and/or relationships sidecar for a known CI. |
 
+### Identity check on record
+
+When the source reports the device category, serial number, MAC, or hostname, pass them as `observed_ci` to `record_event` (or in ingest JSON). Raven saves nothing on a mismatch (`identity_conflict`); ask the operator. A `partial` result matched only category or hostname. An `unverified` result means the event was not checked.
+
 ### Needed next-gen tools
 
 `next-gen` already exposes an AI-facing REST workflow; it is not currently a Raven producer. The skill should be written around these actions so an adapter can call the API safely.

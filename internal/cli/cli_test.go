@@ -1621,3 +1621,51 @@ func TestRunMetadataShowEmptyEntry(t *testing.T) {
 		t.Fatalf("stdout = %q, did not want Relationships section", stdout.String())
 	}
 }
+
+func TestRunEventIngestChecksObservedCI(t *testing.T) {
+	configDir := t.TempDir()
+	var stdout, stderr bytes.Buffer
+	for _, args := range [][]string{
+		{"ci", "add", "--ci-id", "SW-01", "--category", "switch", "--model", "S1"},
+		{"alias", "add", "--ci-id", "SW-01", "--source", "nora", "--type", "ip", "--value", "192.0.2.50"},
+	} {
+		if err := Run(args, configDir, &stdout, &stderr); err != nil {
+			t.Fatalf("Run(%v) error = %v, want nil; stderr=%q", args, err, stderr.String())
+		}
+	}
+	payload := func(externalID, category string) string {
+		return `{"ci_ref":{"source":"nora","type":"ip","value":"192.0.2.50"},"observed_ci":{"category":"` + category + `"},` +
+			`"type":"network_alert","severity":"warning","summary":"Router losing routes",` +
+			`"external_id":"` + externalID + `","observed_at":"2026-05-28T21:00:00Z"}`
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	err := RunWithInput([]string{"event", "ingest", "--source", "nora", "--stdin"}, configDir, strings.NewReader(payload("rtr-1", "router")), &stdout, &stderr)
+	if err == nil {
+		t.Fatalf("RunWithInput(mismatch) error = nil, want conflict; stdout=%q", stdout.String())
+	}
+	for _, want := range []string{"identity conflict", "SW-01", "category", "switch", "router", "not saved"} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Fatalf("stderr = %q, want %q", stderr.String(), want)
+		}
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("stdout = %q, want empty", stdout.String())
+	}
+	if _, err := os.Stat(app.EventsPath(configDir)); !os.IsNotExist(err) {
+		t.Fatalf("Stat(events) error = %v, want not exist", err)
+	}
+
+	stderr.Reset()
+	if err := RunWithInput([]string{"event", "ingest", "--source", "nora", "--stdin"}, configDir, strings.NewReader(payload("sw-1", "switch")), &stdout, &stderr); err != nil {
+		t.Fatalf("RunWithInput(match) error = %v, want nil; stderr=%q", err, stderr.String())
+	}
+	events, err := storage.LoadEvents(app.EventsPath(configDir))
+	if err != nil || len(events) != 1 {
+		t.Fatalf("LoadEvents() = %#v, %v, want one event", events, err)
+	}
+	if want := "ingested event " + events[0].ID + " for CI SW-01\n"; stdout.String() != want {
+		t.Fatalf("stdout = %q, want %q", stdout.String(), want)
+	}
+}

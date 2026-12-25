@@ -29,8 +29,9 @@ type CIRef struct {
 
 type RecordEventInput struct {
 	domain.Event
-	CIRef          *CIRef `json:"ci_ref,omitempty"`
-	SourceOverride string `json:"-"`
+	CIRef          *CIRef      `json:"ci_ref,omitempty"`
+	ObservedCI     *ObservedCI `json:"observed_ci,omitempty"`
+	SourceOverride string      `json:"-"`
 }
 
 func New(configDir string) Service {
@@ -111,6 +112,14 @@ func (s Service) ResolveCIRef(ref CIRef) (string, error) {
 }
 
 func (s Service) RecordEvent(input RecordEventInput) (domain.Event, error) {
+	event, _, err := s.RecordEventWithIdentity(input)
+	return event, err
+}
+
+// RecordEventWithIdentity records an event like RecordEvent and also reports
+// whether input.ObservedCI was verified against the resolved CI. A mismatch
+// returns *IdentityConflictError and saves nothing.
+func (s Service) RecordEventWithIdentity(input RecordEventInput) (domain.Event, IdentityResult, error) {
 	event := input.Event.Normalize()
 	if strings.TrimSpace(input.SourceOverride) != "" {
 		event.Source = strings.TrimSpace(input.SourceOverride)
@@ -124,7 +133,7 @@ func (s Service) RecordEvent(input RecordEventInput) (domain.Event, error) {
 		event.Status = "open"
 	}
 	if event.ExternalID == "" && event.DedupKey == "" {
-		return domain.Event{}, ErrMissingEventDedup
+		return domain.Event{}, IdentityResult{}, ErrMissingEventDedup
 	}
 	if event.ExternalID != "" {
 		event.DedupKey = BuildDedupKey(event.Source, event.ExternalID, event.ID)
@@ -132,34 +141,47 @@ func (s Service) RecordEvent(input RecordEventInput) (domain.Event, error) {
 	if event.IngestedAt.IsZero() {
 		event.IngestedAt = now
 	}
+	var usedRef *CIRef
 	if event.CIID == "" {
 		if input.CIRef == nil {
-			return domain.Event{}, ErrMissingEventIdentity
+			return domain.Event{}, IdentityResult{}, ErrMissingEventIdentity
 		}
 		ciID, err := s.ResolveCIRef(*input.CIRef)
 		if err != nil {
-			return domain.Event{}, err
+			return domain.Event{}, IdentityResult{}, err
 		}
 		event.CIID = ciID
+		usedRef = input.CIRef
 	}
 
 	_, inventory, err := s.loadInventory()
 	if err != nil {
-		return domain.Event{}, err
+		return domain.Event{}, IdentityResult{}, err
 	}
-	if _, err := inventory.Get(event.CIID); err != nil {
-		return domain.Event{}, err
+	component, err := inventory.Get(event.CIID)
+	if err != nil {
+		return domain.Event{}, IdentityResult{}, err
+	}
+	var aliases []domain.Alias
+	if input.ObservedCI != nil && input.ObservedCI.needsAliases() {
+		if aliases, _, err = s.loadAliasRegistry(); err != nil {
+			return domain.Event{}, IdentityResult{}, err
+		}
+	}
+	identity, err := checkIdentity(component, aliases, input.ObservedCI, usedRef)
+	if err != nil {
+		return domain.Event{}, IdentityResult{}, err
 	}
 
 	events, err := storage.LoadEvents(app.EventsPath(s.ConfigDir))
 	if err != nil {
-		return domain.Event{}, err
+		return domain.Event{}, IdentityResult{}, err
 	}
 	events = append(events, event)
 	if err := storage.SaveEvents(app.EventsPath(s.ConfigDir), events); err != nil {
-		return domain.Event{}, err
+		return domain.Event{}, IdentityResult{}, err
 	}
-	return event, nil
+	return event, identity, nil
 }
 
 func (s Service) Timeline(ciID string) ([]domain.Event, error) {
