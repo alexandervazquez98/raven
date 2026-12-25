@@ -236,8 +236,18 @@ func handleResolveCIRef(svc service.Service) mcpserver.ToolHandlerFunc {
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
+		// Ignoring a network of another type could return a CI from a network
+		// the caller did not ask for.
+		network := ""
+		if raw := request.GetArguments()["network"]; raw != nil {
+			text, ok := raw.(string)
+			if !ok {
+				return mcp.NewToolResultError(`argument "network" is not a string`), nil
+			}
+			network = text
+		}
 
-		ciID, err := svc.ResolveCIRef(service.CIRef{Source: source, Type: domain.AliasType(aliasType), Value: value, Network: request.GetString("network", "")})
+		ciID, err := svc.ResolveCIRef(service.CIRef{Source: source, Type: domain.AliasType(aliasType), Value: value, Network: network})
 		if err != nil {
 			if result := ambiguousCIRefResult(err); result != nil {
 				return result, nil
