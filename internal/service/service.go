@@ -25,6 +25,8 @@ type CIRef struct {
 	Source string           `json:"source"`
 	Type   domain.AliasType `json:"type"`
 	Value  string           `json:"value"`
+	// Network selects one of several equal IPs in the same source.
+	Network string `json:"network,omitempty"`
 }
 
 type RecordEventInput struct {
@@ -277,7 +279,7 @@ func (s Service) SetCIMetadata(ciID string, attributes *map[string]domain.TypedV
 }
 
 func (r CIRef) AliasKey() domain.AliasKey {
-	return domain.AliasKey{Source: r.Source, Type: r.Type, Value: r.Value}
+	return domain.AliasKey{Source: r.Source, Type: r.Type, Value: r.Value, Network: r.Network}
 }
 
 func (s Service) now() time.Time {

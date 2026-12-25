@@ -78,6 +78,7 @@ func registerTools(srv *mcpserver.MCPServer, svc service.Service) {
 		mcp.WithString("source", mcp.Required(), mcp.Description("Alias source namespace, for example next-gen.")),
 		mcp.WithString("type", mcp.Required(), mcp.Description("Alias type."), mcp.Enum(string(domain.AliasTypeCIID), string(domain.AliasTypeIP), string(domain.AliasTypeHostname), string(domain.AliasTypeSerial), string(domain.AliasTypeMAC))),
 		mcp.WithString("value", mcp.Required(), mcp.Description("Alias value to resolve.")),
+		mcp.WithString("network", mcp.Description(networkDescription)),
 	), handleResolveCIRef(svc))
 
 	srv.AddTool(mcp.NewTool(ToolRecordEvent,
@@ -191,6 +192,8 @@ type setCIMetadataArgs struct {
 	Relationships *[]domain.CIRelationship      `json:"relationships,omitempty"`
 }
 
+const networkDescription = "Optional network of an IP alias, needed when the source has the same IP in several networks. Send it only when the source reports it."
+
 func ciRefSchemaProperties() map[string]any {
 	return map[string]any{
 		"source": map[string]any{"type": "string", "description": "Alias source namespace, for example next-gen."},
@@ -199,7 +202,8 @@ func ciRefSchemaProperties() map[string]any {
 			"description": "Alias type.",
 			"enum":        []string{string(domain.AliasTypeCIID), string(domain.AliasTypeIP), string(domain.AliasTypeHostname), string(domain.AliasTypeSerial), string(domain.AliasTypeMAC)},
 		},
-		"value": map[string]any{"type": "string", "description": "Alias value to resolve."},
+		"value":   map[string]any{"type": "string", "description": "Alias value to resolve."},
+		"network": map[string]any{"type": "string", "description": networkDescription},
 	}
 }
 
@@ -233,8 +237,11 @@ func handleResolveCIRef(svc service.Service) mcpserver.ToolHandlerFunc {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 
-		ciID, err := svc.ResolveCIRef(service.CIRef{Source: source, Type: domain.AliasType(aliasType), Value: value})
+		ciID, err := svc.ResolveCIRef(service.CIRef{Source: source, Type: domain.AliasType(aliasType), Value: value, Network: request.GetString("network", "")})
 		if err != nil {
+			if result := ambiguousCIRefResult(err); result != nil {
+				return result, nil
+			}
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 		return mcp.NewToolResultStructured(map[string]any{"ci_id": ciID}, ciID), nil
@@ -252,6 +259,9 @@ func handleRecordEvent(svc service.Service) mcpserver.ToolHandlerFunc {
 			var conflict *service.IdentityConflictError
 			if errors.As(err, &conflict) {
 				return identityConflictResult(conflict), nil
+			}
+			if result := ambiguousCIRefResult(err); result != nil {
+				return result, nil
 			}
 			return mcp.NewToolResultError(readableRecordEventError(err)), nil
 		}
@@ -368,6 +378,27 @@ func identityConflictResult(conflict *service.IdentityConflictError) *mcp.CallTo
 		CIRef:            conflict.CIRef,
 		Options:          options,
 	}, text)
+	result.IsError = true
+	return result
+}
+
+type ciRefCandidate struct {
+	CIID    string `json:"ci_id"`
+	Network string `json:"network"`
+}
+
+// ambiguousCIRefResult returns nil when err is not an ambiguous reference.
+func ambiguousCIRefResult(err error) *mcp.CallToolResult {
+	var ambiguous *domain.AmbiguousAliasError
+	if !errors.As(err, &ambiguous) {
+		return nil
+	}
+	candidates := make([]ciRefCandidate, 0, len(ambiguous.Candidates))
+	for _, alias := range ambiguous.Candidates {
+		candidates = append(candidates, ciRefCandidate{CIID: alias.CIID, Network: alias.Network})
+	}
+	text := err.Error() + ". Nothing was saved. Send network if the source reports it; otherwise ask the operator which CI it is."
+	result := mcp.NewToolResultStructured(map[string]any{"code": "ambiguous_ci_ref", "candidates": candidates}, text)
 	result.IsError = true
 	return result
 }

@@ -11,6 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Networks for IP aliases (issue #35, second slice)** — `raven alias add` and `raven alias resolve` accept `--network`, and `ci_ref` and `resolve_ci_ref` accept `network`, so the same IP can belong to different CIs in separate networks. Without a network, an IP that matches several CIs in one source returns `ambiguous_ci_ref` and saves nothing. `raven alias conflicts` lists IPs already registered to several CIs.
+
+### Changed
+
+- **An IP can no longer be registered to two CIs by accident (issue #35, second slice)** — **behavior change:** `raven alias add` rejects an IP that belongs to another CI in any source, unless both aliases have different networks. Existing duplicates still load and resolve.
+- **Alias file format** — `aliases.json` entries may include `network`. Raven 0.5.0 and earlier ignore it, and cannot load the file when one source has the same IP for different CIs.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added

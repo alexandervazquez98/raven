@@ -19,6 +19,7 @@ Do not use it for ordinary code changes unless testing this workflow.
 - Resolve aliases before recording events when the user gives IP/hostname/serial/MAC/next-gen ID instead of canonical Raven CI.
 - Send `observed_ci` (`category`, `serial_number`, `mac`, `hostname`) with `record_event` when the source reports it; never infer it from event text.
 - On `identity_conflict` nothing was saved: ask the operator. Do not drop `observed_ci` to get past it. A `partial` event matched only category or hostname, so a similar device is still possible; an `unverified` event was not checked. Tell the operator in both cases.
+- On `ambiguous_ci_ref` nothing was saved: the IP exists in several networks. Send `network` in `ci_ref` only if the source reports it; otherwise ask the operator.
 - Read a short Raven timeline before making historical claims.
 - Query or request next-gen event details when the report references next-gen or external telemetry.
 - Persist facts, actions, and outcomes; do not persist private chain-of-thought or unconfirmed speculation as fact.
