@@ -155,7 +155,7 @@ func registerTools(srv *mcpserver.MCPServer, svc service.Service) {
 	), handleGetCIMetadata(svc))
 
 	srv.AddTool(mcp.NewTool(ToolSetCIMetadata,
-		mcp.WithDescription("Upsert a metadata sidecar entry for one canonical Raven CI ID. Each field uses REPLACE semantics: omit a field to preserve it, supply an empty object/array to clear it, supply a non-empty value to set it."),
+		mcp.WithDescription("Upsert a metadata sidecar entry for one canonical Raven CI ID. Each field uses REPLACE semantics: omit a field to preserve it, supply an empty object/array to clear it, supply a non-empty value to set it. The ci_id must be registered in Raven; relationship targets may be unregistered."),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(true),

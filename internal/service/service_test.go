@@ -332,6 +332,7 @@ func TestServiceGetCIMetadataTrimsWhitespace(t *testing.T) {
 
 func TestServiceSetCIMetadataCreatesNewEntry(t *testing.T) {
 	configDir := t.TempDir()
+	seedCIAndAlias(t, configDir)
 	svc := New(configDir)
 
 	attrs := map[string]domain.TypedValue{"azimuth": domain.StringValue("north")}
@@ -360,6 +361,7 @@ func TestServiceSetCIMetadataCreatesNewEntry(t *testing.T) {
 
 func TestServiceSetCIMetadataReplacesEntireField(t *testing.T) {
 	configDir := t.TempDir()
+	seedCIAndAlias(t, configDir)
 	seedAttrs := map[string]domain.TypedValue{
 		"a": domain.StringValue("x"),
 		"b": domain.NumberValue(2),
@@ -397,6 +399,7 @@ func TestServiceSetCIMetadataReplacesEntireField(t *testing.T) {
 
 func TestServiceSetCIMetadataNilAttributesPreservesExisting(t *testing.T) {
 	configDir := t.TempDir()
+	seedCIAndAlias(t, configDir)
 	seedAttrs := map[string]domain.TypedValue{"a": domain.StringValue("x")}
 	if err := storage.SaveMetadata(app.MetadataPath(configDir), domain.MetadataSidecar{
 		Version: domain.MetadataSidecarVersion,
@@ -427,6 +430,7 @@ func TestServiceSetCIMetadataNilAttributesPreservesExisting(t *testing.T) {
 
 func TestServiceSetCIMetadataNilRelationshipsPreservesExisting(t *testing.T) {
 	configDir := t.TempDir()
+	seedCIAndAlias(t, configDir)
 	seedRels := []domain.CIRelationship{{TargetCIID: "SRV-DB-001", Kind: "hosts"}}
 	if err := storage.SaveMetadata(app.MetadataPath(configDir), domain.MetadataSidecar{
 		Version: domain.MetadataSidecarVersion,
@@ -457,6 +461,7 @@ func TestServiceSetCIMetadataNilRelationshipsPreservesExisting(t *testing.T) {
 
 func TestServiceSetCIMetadataEmptyMapClearsAttributes(t *testing.T) {
 	configDir := t.TempDir()
+	seedCIAndAlias(t, configDir)
 	seedAttrs := map[string]domain.TypedValue{"a": domain.StringValue("x"), "b": domain.NumberValue(2)}
 	if err := storage.SaveMetadata(app.MetadataPath(configDir), domain.MetadataSidecar{
 		Version: domain.MetadataSidecarVersion,
@@ -484,6 +489,7 @@ func TestServiceSetCIMetadataEmptyMapClearsAttributes(t *testing.T) {
 
 func TestServiceSetCIMetadataRejectsDuplicateCIID(t *testing.T) {
 	configDir := t.TempDir()
+	seedCIAndAlias(t, configDir)
 	svc := New(configDir)
 
 	attrs := map[string]domain.TypedValue{"a": domain.StringValue("x")}
@@ -512,6 +518,7 @@ func TestServiceSetCIMetadataRejectsDuplicateCIID(t *testing.T) {
 
 func TestServiceSetCIMetadataRejectsInvalidTypedValue(t *testing.T) {
 	configDir := t.TempDir()
+	seedCIAndAlias(t, configDir)
 	svc := New(configDir)
 
 	tv := domain.TypedValue{Number: func() *float64 { v := 1.0; return &v }(), Bool: func() *bool { v := true; return &v }()}
@@ -524,6 +531,7 @@ func TestServiceSetCIMetadataRejectsInvalidTypedValue(t *testing.T) {
 
 func TestServiceSetCIMetadataRejectsSelfReferentialRelationship(t *testing.T) {
 	configDir := t.TempDir()
+	seedCIAndAlias(t, configDir)
 	svc := New(configDir)
 
 	rels := []domain.CIRelationship{{TargetCIID: "FW-MAIN-001", Kind: "self-ref"}}

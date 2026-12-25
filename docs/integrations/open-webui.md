@@ -245,7 +245,7 @@ Inputs:
 
 | Parameter | Type | Required | Notes |
 |---|---|---|---|
-| `ci_id` | string | yes | Canonical Raven CI ID |
+| `ci_id` | string | yes | Canonical Raven CI ID. Must be registered; otherwise returns `component not found` and saves nothing. |
 | `attributes` | object map | optional | Map of attribute name to TypedValue (`{"string": "x"}`, `{"number": 45}`, `{"bool": true}`, `{"enum": "x"}`). Omit to preserve. Empty object clears all attributes. |
 | `relationships` | array of objects | optional | Array of `{target_ci_id, kind}` pairs. Replaces all existing relationships for the CI when supplied. Self-referential relationships (target equals `ci_id`) are rejected. |
 

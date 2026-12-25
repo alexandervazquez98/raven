@@ -210,12 +210,20 @@ func (s Service) GetCIMetadata(ciID string) (domain.CIMetadataEntry, error) {
 // map/slice means "replace the field". The whole sidecar is validated before
 // save by storage.SaveMetadata, so duplicated ci_id, malformed TypedValue, and
 // self-referential relationships all surface here as domain sentinels.
+// A non-blank ciID that is not in the inventory returns
+// domain.ErrComponentNotFound; relationship targets are not checked.
 func (s Service) SetCIMetadata(ciID string, attributes *map[string]domain.TypedValue, relationships *[]domain.CIRelationship) error {
+	trimmed := strings.TrimSpace(ciID)
+	// A blank ciID falls through so sidecar validation reports it as missing.
+	if trimmed != "" {
+		if _, err := s.GetCI(trimmed); err != nil {
+			return err
+		}
+	}
 	sidecar, err := storage.LoadMetadata(app.MetadataPath(s.ConfigDir))
 	if err != nil {
 		return err
 	}
-	trimmed := strings.TrimSpace(ciID)
 	idx := -1
 	for i, entry := range sidecar.Entries {
 		if strings.TrimSpace(entry.CIID) == trimmed {

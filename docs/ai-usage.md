@@ -49,6 +49,8 @@ Initial tools:
 | `get_ci_metadata` | Read the metadata sidecar entry for one canonical Raven CI; returns an empty entry (no error) when none exists. |
 | `set_ci_metadata` | Upsert a metadata sidecar entry (attributes and/or relationships) with REPLACE semantics. |
 
+`set_ci_metadata` requires a registered `ci_id` and returns `component not found` otherwise; a relationship `target_ci_id` does not need to be registered. Metadata already stored for unregistered CIs stays readable.
+
 `record_event` follows the same identity rule as CLI ingest: use `ci_id` only when it is already a Raven canonical ID; otherwise pass upstream identifiers as `ci_ref`.
 
 `list_cis` accepts four optional filter parameters that compose with AND semantics. Omit them (or pass empty values) to keep the default unfiltered behavior.
@@ -71,6 +73,14 @@ raven event capture RAVEN-DEV-001 \
 ```
 
 If `--summary` is omitted, Raven uses the first line of `--text`.
+
+### Add CI metadata
+
+Register the CI with `raven ci add` first; `raven metadata add` fails with `component not found` for an unregistered `--ci-id` and saves nothing.
+
+```bash
+raven metadata add --ci-id RAVEN-DEV-001 --attribute "monitored=true"
+```
 
 ### Ingest normalized adapter output
 

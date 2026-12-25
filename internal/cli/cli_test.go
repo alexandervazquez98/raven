@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -1147,8 +1148,76 @@ func seedMetadata(t *testing.T, configDir string, sidecar domain.MetadataSidecar
 	}
 }
 
+func seedRegisteredCI(t *testing.T, configDir string) {
+	t.Helper()
+	if err := storage.SaveComponents(app.ComponentsPath(configDir), []domain.Component{{CIID: "FW-MAIN-001", Category: "network", Manufacturer: "Fortinet", Model: "FortiGate"}}); err != nil {
+		t.Fatalf("SaveComponents() error = %v, want nil", err)
+	}
+}
+
+func TestRunMetadataAddRejectsUnregisteredCI(t *testing.T) {
+	configDir := t.TempDir()
+	seedRegisteredCI(t, configDir)
+	var stdout, stderr bytes.Buffer
+	args := []string{"metadata", "add", "--ci-id", "GHOST-001", "--attribute", "label=primary"}
+
+	err := Run(args, configDir, &stdout, &stderr)
+	if !errors.Is(err, domain.ErrComponentNotFound) {
+		t.Fatalf("Run(metadata add unregistered) error = %v, want %v", err, domain.ErrComponentNotFound)
+	}
+	if !strings.Contains(stderr.String(), "component not found") {
+		t.Fatalf("stderr = %q, want component not found", stderr.String())
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("stdout = %q, want empty", stdout.String())
+	}
+	if _, err := os.Stat(app.MetadataPath(configDir)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("Stat(metadata) error = %v, want not exist", err)
+	}
+
+	seedMetadata(t, configDir, domain.MetadataSidecar{Entries: []domain.CIMetadataEntry{{CIID: "GHOST-001", Attributes: map[string]domain.TypedValue{"label": domain.StringValue("legacy")}}}})
+	before, err := os.ReadFile(app.MetadataPath(configDir))
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v, want nil", err)
+	}
+	if err := Run(args, configDir, &stdout, &stderr); !errors.Is(err, domain.ErrComponentNotFound) {
+		t.Fatalf("Run(metadata add legacy unregistered) error = %v, want %v", err, domain.ErrComponentNotFound)
+	}
+	after, err := os.ReadFile(app.MetadataPath(configDir))
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v, want nil", err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatalf("metadata changed after rejected add: %s", after)
+	}
+}
+
+func TestRunMetadataUnregisteredEntriesStayReadableAndDoNotBlockWrites(t *testing.T) {
+	configDir := t.TempDir()
+	seedRegisteredCI(t, configDir)
+	seedMetadata(t, configDir, domain.MetadataSidecar{Entries: []domain.CIMetadataEntry{{CIID: "GHOST-001", Attributes: map[string]domain.TypedValue{"label": domain.StringValue("legacy")}}}})
+
+	for _, step := range []struct {
+		args []string
+		want string
+	}{
+		{args: []string{"metadata", "add", "--ci-id", "FW-MAIN-001", "--attribute", "label=new"}, want: "updated metadata for FW-MAIN-001"},
+		{args: []string{"metadata", "show", "GHOST-001"}, want: "legacy"},
+		{args: []string{"metadata", "list"}, want: "GHOST-001\t1\t0"},
+	} {
+		var stdout, stderr bytes.Buffer
+		if err := Run(step.args, configDir, &stdout, &stderr); err != nil {
+			t.Fatalf("Run(%v) error = %v, want nil; stderr=%q", step.args, err, stderr.String())
+		}
+		if !strings.Contains(stdout.String(), step.want) {
+			t.Fatalf("Run(%v) stdout = %q, want %q", step.args, stdout.String(), step.want)
+		}
+	}
+}
+
 func TestRunMetadataAddCreatesEntry(t *testing.T) {
 	configDir := t.TempDir()
+	seedRegisteredCI(t, configDir)
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 
@@ -1200,6 +1269,7 @@ func TestRunMetadataAddCreatesEntry(t *testing.T) {
 
 func TestRunMetadataAddMergesIntoExistingEntry(t *testing.T) {
 	configDir := t.TempDir()
+	seedRegisteredCI(t, configDir)
 	seedMetadata(t, configDir, domain.MetadataSidecar{
 		Entries: []domain.CIMetadataEntry{
 			{
@@ -1266,6 +1336,7 @@ func TestRunMetadataAddRejectsMissingCIID(t *testing.T) {
 
 func TestRunMetadataAddRejectsMalformedAttribute(t *testing.T) {
 	configDir := t.TempDir()
+	seedRegisteredCI(t, configDir)
 	tests := []struct {
 		name      string
 		attribute string
@@ -1293,6 +1364,7 @@ func TestRunMetadataAddRejectsMalformedAttribute(t *testing.T) {
 
 func TestRunMetadataAddRejectsMalformedRelationship(t *testing.T) {
 	configDir := t.TempDir()
+	seedRegisteredCI(t, configDir)
 	tests := []struct {
 		name         string
 		relationship string
@@ -1320,6 +1392,7 @@ func TestRunMetadataAddRejectsMalformedRelationship(t *testing.T) {
 
 func TestRunMetadataAddAutoTypesValues(t *testing.T) {
 	configDir := t.TempDir()
+	seedRegisteredCI(t, configDir)
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 
