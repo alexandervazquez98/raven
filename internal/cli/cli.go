@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -214,6 +215,8 @@ func runAlias(args []string, configDir string, stdout, stderr io.Writer) error {
 		return runAliasList(args[1:], configDir, stdout, stderr)
 	case "resolve":
 		return runAliasResolve(args[1:], configDir, stdout, stderr)
+	case "conflicts":
+		return runAliasConflicts(args[1:], configDir, stdout, stderr)
 	default:
 		err := fmt.Errorf("unknown alias subcommand %q", args[0])
 		fmt.Fprintln(stderr, err)
@@ -228,6 +231,7 @@ func runAliasAdd(args []string, configDir string, stdout, stderr io.Writer) erro
 	source := flags.String("source", "", "alias source namespace")
 	aliasType := flags.String("type", "", "alias type")
 	value := flags.String("value", "", "alias value")
+	network := flags.String("network", "", "network of an ip alias, to separate equal IPs; repeat an existing alias to assign it")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -237,11 +241,17 @@ func runAliasAdd(args []string, configDir string, stdout, stderr io.Writer) erro
 		return err
 	}
 
+	if err := rejectBlankNetwork(flags); err != nil {
+		fmt.Fprintln(stderr, err)
+		return err
+	}
+
 	alias := domain.Alias{
-		CIID:   *ciID,
-		Source: *source,
-		Type:   domain.AliasType(*aliasType),
-		Value:  *value,
+		CIID:    *ciID,
+		Source:  *source,
+		Type:    domain.AliasType(*aliasType),
+		Value:   *value,
+		Network: *network,
 	}
 	if err := alias.Validate(); err != nil {
 		fmt.Fprintln(stderr, err)
@@ -263,7 +273,12 @@ func runAliasAdd(args []string, configDir string, stdout, stderr io.Writer) erro
 		fmt.Fprintln(stderr, err)
 		return err
 	}
-	if err := registry.Add(alias); err != nil {
+	assigned, err := registry.Register(alias)
+	if err != nil {
+		var conflict *domain.IPConflictError
+		if errors.As(err, &conflict) {
+			err = fmt.Errorf("%w. %s", err, ipConflictAdvice(conflict))
+		}
 		fmt.Fprintln(stderr, err)
 		return err
 	}
@@ -274,8 +289,46 @@ func runAliasAdd(args []string, configDir string, stdout, stderr io.Writer) erro
 	}
 
 	alias = alias.Normalize()
+	if assigned {
+		fmt.Fprintf(stdout, "assigned network %s to alias %s %s %s -> %s\n", alias.Network, alias.Source, alias.Type, alias.Value, alias.CIID)
+		return nil
+	}
 	fmt.Fprintf(stdout, "added alias %s %s %s -> %s\n", alias.Source, alias.Type, alias.Value, alias.CIID)
 	return nil
+}
+
+// rejectBlankNetwork catches an explicit blank --network, such as an unset
+// shell variable, which would otherwise count as no network.
+func rejectBlankNetwork(flags *flag.FlagSet) error {
+	var err error
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "network" && strings.TrimSpace(f.Value.String()) == "" {
+			err = errors.New("--network cannot be blank")
+		}
+	})
+	return err
+}
+
+// ipConflictAdvice names steps that work for the aliases in conflict: an alias
+// without a network can get one, but an assigned network cannot change.
+func ipConflictAdvice(conflict *domain.IPConflictError) string {
+	var assign, taken []string
+	for _, alias := range conflict.Existing {
+		if alias.Network == "" {
+			assign = append(assign, fmt.Sprintf("raven alias add --ci-id %s --source %s --type ip --value %s --network <network>", alias.CIID, alias.Source, alias.Value))
+		} else if !slices.Contains(taken, alias.Network) {
+			taken = append(taken, alias.Network)
+		}
+	}
+	advice := "If they are in separate networks, "
+	if len(assign) > 0 {
+		advice += "assign one to the existing alias: " + strings.Join(assign, "; ") + ". Then "
+	}
+	advice += "add this alias with "
+	if len(taken) > 0 {
+		return advice + "a --network other than " + strings.Join(taken, ", ")
+	}
+	return advice + "a different --network"
 }
 
 func runAliasList(args []string, configDir string, stdout, stderr io.Writer) error {
@@ -295,10 +348,45 @@ func runAliasList(args []string, configDir string, stdout, stderr io.Writer) err
 		return nil
 	}
 
-	fmt.Fprintln(stdout, "Source\tType\tValue\tCI ID")
-	for _, alias := range aliases {
-		fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\n", alias.Source, alias.Type, alias.Value, alias.CIID)
+	// The network column appears only when used, so existing output is unchanged.
+	showNetwork := slices.ContainsFunc(aliases, func(alias domain.Alias) bool { return alias.Network != "" })
+	writeAliases(stdout, aliases, showNetwork)
+	return nil
+}
+
+func writeAliases(stdout io.Writer, aliases []domain.Alias, showNetwork bool) {
+	header := "Source\tType\tValue\tCI ID"
+	if showNetwork {
+		header += "\tNetwork"
 	}
+	fmt.Fprintln(stdout, header)
+	for _, alias := range aliases {
+		line := fmt.Sprintf("%s\t%s\t%s\t%s", alias.Source, alias.Type, alias.Value, alias.CIID)
+		if showNetwork {
+			line += "\t" + alias.Network
+		}
+		fmt.Fprintln(stdout, line)
+	}
+}
+
+func runAliasConflicts(args []string, configDir string, stdout, stderr io.Writer) error {
+	if len(args) != 0 {
+		err := errors.New("alias conflicts does not accept arguments")
+		fmt.Fprintln(stderr, err)
+		return err
+	}
+
+	_, registry, err := loadAliasRegistry(configDir)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return err
+	}
+	conflicts := registry.IPConflicts()
+	if len(conflicts) == 0 {
+		fmt.Fprintln(stdout, "No IP conflicts.")
+		return nil
+	}
+	writeAliases(stdout, conflicts, true)
 	return nil
 }
 
@@ -308,6 +396,7 @@ func runAliasResolve(args []string, configDir string, stdout, stderr io.Writer) 
 	source := flags.String("source", "", "alias source namespace")
 	aliasType := flags.String("type", "", "alias type")
 	value := flags.String("value", "", "alias value")
+	network := flags.String("network", "", "network of an ip alias")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -317,7 +406,12 @@ func runAliasResolve(args []string, configDir string, stdout, stderr io.Writer) 
 		return err
 	}
 
-	key := domain.AliasKey{Source: *source, Type: domain.AliasType(*aliasType), Value: *value}
+	if err := rejectBlankNetwork(flags); err != nil {
+		fmt.Fprintln(stderr, err)
+		return err
+	}
+
+	key := domain.AliasKey{Source: *source, Type: domain.AliasType(*aliasType), Value: *value, Network: *network}
 	if err := key.Validate(); err != nil {
 		fmt.Fprintln(stderr, err)
 		return err

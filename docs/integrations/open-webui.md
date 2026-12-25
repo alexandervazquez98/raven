@@ -162,6 +162,7 @@ Inputs:
 | `source` | string | yes | Alias source namespace, e.g. `next-gen`, `prometheus`, `human` |
 | `type` | string enum | yes | One of: `ci_id`, `ip`, `hostname`, `serial`, `mac` |
 | `value` | string | yes | Exact value after whitespace trim |
+| `network` | string | optional | Network of an IP alias. Needed when the source has the same IP in several networks; otherwise returns `ambiguous_ci_ref`. |
 
 Returns: `{ "ci_id": "<canonical>" }` or an error if no alias matches.
 Idempotent. Read-only.
@@ -174,7 +175,7 @@ Inputs (all required unless marked optional):
 | Parameter | Type | Required | Notes |
 |---|---|---|---|
 | `ci_id` | string | conditional | Canonical Raven CI ID. Provide when known. |
-| `ci_ref` | object | conditional | `{source, type, value}` to resolve upstream. Provide when `ci_id` is unknown. |
+| `ci_ref` | object | conditional | `{source, type, value}` to resolve upstream, plus `network` for an IP that exists in several networks. Provide when `ci_id` is unknown. |
 | `observed_ci` | object | optional | `{category, serial_number, mac, hostname}` as reported by the source; each field is optional. On a mismatch with the registered CI, returns `identity_conflict` and saves nothing. |
 | `type` | string | yes | One of: `observation`, `diagnosis`, `network_alert`, `incident`, `resolution`, or any operator-approved value |
 | `severity` | string | yes | One of: `info`, `warning`, `critical` (free-form allowed) |

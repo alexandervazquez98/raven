@@ -123,7 +123,7 @@ raven alias add --ci-id RAVEN-FW-MAIN-001 --source next-gen --type hostname --va
 raven alias resolve --source next-gen --type ci_id --value 42
 ```
 
-The alias key is `source + type + value`; the canonical target remains Raven's `ci_id`. Alias values are exact-match after trimming whitespace, so adapters should normalize hostname, MAC, IP, serial, and upstream ID formats before calling `alias add`, `alias resolve`, or `event ingest` with `ci_ref`.
+The alias key is `source + type + value`, plus an optional `network` for IPs; the canonical target remains Raven's `ci_id`. Alias values are exact-match after trimming whitespace, so adapters should normalize hostname, MAC, IP, serial, and upstream ID formats before calling `alias add`, `alias resolve`, or `event ingest` with `ci_ref`.
 
 Normalized next-gen ingest by alias reference:
 
