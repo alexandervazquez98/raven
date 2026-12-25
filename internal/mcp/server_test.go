@@ -1,7 +1,10 @@
 package ravenmcp
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -388,6 +391,7 @@ func TestMCPGetCIMetadataMissingCIIDArgs(t *testing.T) {
 
 func TestMCPSetCIMetadataCreatesEntry(t *testing.T) {
 	configDir := t.TempDir()
+	seedMCPData(t, configDir)
 	srv := NewServer(ServerConfig{ConfigDir: configDir})
 	tools := srv.ListTools()
 
@@ -437,6 +441,7 @@ func TestMCPSetCIMetadataCreatesEntry(t *testing.T) {
 
 func TestMCPSetCIMetadataReplacesAttributes(t *testing.T) {
 	configDir := t.TempDir()
+	seedMCPData(t, configDir)
 	seedAttrs := map[string]domain.TypedValue{"a": domain.StringValue("x"), "b": domain.NumberValue(2)}
 	seedRels := []domain.CIRelationship{{TargetCIID: "SRV-DB-001", Kind: "hosts"}}
 	if err := storage.SaveMetadata(app.MetadataPath(configDir), domain.MetadataSidecar{
@@ -482,6 +487,7 @@ func TestMCPSetCIMetadataReplacesAttributes(t *testing.T) {
 
 func TestMCPSetCIMetadataNilAttributesPreservesExisting(t *testing.T) {
 	configDir := t.TempDir()
+	seedMCPData(t, configDir)
 	seedAttrs := map[string]domain.TypedValue{"a": domain.StringValue("x")}
 	if err := storage.SaveMetadata(app.MetadataPath(configDir), domain.MetadataSidecar{
 		Version: domain.MetadataSidecarVersion,
@@ -517,6 +523,7 @@ func TestMCPSetCIMetadataNilAttributesPreservesExisting(t *testing.T) {
 
 func TestMCPSetCIMetadataEmptyAttributesClears(t *testing.T) {
 	configDir := t.TempDir()
+	seedMCPData(t, configDir)
 	seedAttrs := map[string]domain.TypedValue{"a": domain.StringValue("x"), "b": domain.NumberValue(2)}
 	if err := storage.SaveMetadata(app.MetadataPath(configDir), domain.MetadataSidecar{
 		Version: domain.MetadataSidecarVersion,
@@ -546,6 +553,7 @@ func TestMCPSetCIMetadataEmptyAttributesClears(t *testing.T) {
 
 func TestMCPSetCIMetadataReturnsErrorOnInvalidTypedValue(t *testing.T) {
 	configDir := t.TempDir()
+	seedMCPData(t, configDir)
 	srv := NewServer(ServerConfig{ConfigDir: configDir})
 	tools := srv.ListTools()
 
@@ -565,6 +573,7 @@ func TestMCPSetCIMetadataReturnsErrorOnInvalidTypedValue(t *testing.T) {
 
 func TestMCPSetCIMetadataReturnsErrorOnSelfReferentialRelationship(t *testing.T) {
 	configDir := t.TempDir()
+	seedMCPData(t, configDir)
 	srv := NewServer(ServerConfig{ConfigDir: configDir})
 	tools := srv.ListTools()
 
@@ -594,6 +603,96 @@ func TestMCPSetCIMetadataReturnsErrorOnMissingCIID(t *testing.T) {
 	}
 	if !strings.Contains(resultText(result), "ci id") {
 		t.Fatalf("set error text = %q, want mention of ci id", resultText(result))
+	}
+}
+
+func TestMCPSetCIMetadataRejectsUnregisteredCI(t *testing.T) {
+	configDir := t.TempDir()
+	seedMCPData(t, configDir)
+	tools := NewServer(ServerConfig{ConfigDir: configDir}).ListTools()
+	args := map[string]any{
+		"ci_id":      "GHOST-001",
+		"attributes": map[string]any{"a": map[string]any{"string": "x"}},
+	}
+	assertRejected := func() {
+		t.Helper()
+		result := callTool(t, tools[ToolSetCIMetadata].Handler, args)
+		if !result.IsError || resultText(result) != "component not found" {
+			t.Fatalf("set result IsError = %v text = %q, want component not found", result.IsError, resultText(result))
+		}
+	}
+
+	assertRejected()
+	if _, err := os.Stat(app.MetadataPath(configDir)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("Stat(metadata) error = %v, want not exist", err)
+	}
+
+	if err := storage.SaveMetadata(app.MetadataPath(configDir), domain.MetadataSidecar{
+		Version: domain.MetadataSidecarVersion,
+		Entries: []domain.CIMetadataEntry{{CIID: "GHOST-001", Attributes: map[string]domain.TypedValue{"a": domain.StringValue("legacy")}}},
+	}); err != nil {
+		t.Fatalf("SaveMetadata() error = %v, want nil", err)
+	}
+	before, err := os.ReadFile(app.MetadataPath(configDir))
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v, want nil", err)
+	}
+	assertRejected()
+	after, err := os.ReadFile(app.MetadataPath(configDir))
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v, want nil", err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatalf("metadata changed after rejected set: %s", after)
+	}
+}
+
+func TestMCPSetCIMetadataAcceptsUnregisteredRelationshipTarget(t *testing.T) {
+	configDir := t.TempDir()
+	seedMCPData(t, configDir)
+	tools := NewServer(ServerConfig{ConfigDir: configDir}).ListTools()
+
+	result := callTool(t, tools[ToolSetCIMetadata].Handler, map[string]any{
+		"ci_id":         "FW-MAIN-001",
+		"relationships": []any{map[string]any{"target_ci_id": "GHOST-001", "kind": "hosts"}},
+	})
+	if result.IsError {
+		t.Fatalf("set result is error: %s", resultText(result))
+	}
+	stored, err := storage.LoadMetadata(app.MetadataPath(configDir))
+	if err != nil {
+		t.Fatalf("LoadMetadata() error = %v, want nil", err)
+	}
+	if len(stored.Entries) != 1 || len(stored.Entries[0].Relationships) != 1 || stored.Entries[0].Relationships[0].TargetCIID != "GHOST-001" {
+		t.Fatalf("stored entries = %#v, want relationship to GHOST-001", stored.Entries)
+	}
+}
+
+func TestMCPUnregisteredMetadataStaysReadableAndDoesNotBlockWrites(t *testing.T) {
+	configDir := t.TempDir()
+	seedMCPData(t, configDir)
+	if err := storage.SaveMetadata(app.MetadataPath(configDir), domain.MetadataSidecar{
+		Version: domain.MetadataSidecarVersion,
+		Entries: []domain.CIMetadataEntry{{CIID: "GHOST-001", Attributes: map[string]domain.TypedValue{"a": domain.StringValue("legacy")}}},
+	}); err != nil {
+		t.Fatalf("SaveMetadata() error = %v, want nil", err)
+	}
+	tools := NewServer(ServerConfig{ConfigDir: configDir}).ListTools()
+
+	set := callTool(t, tools[ToolSetCIMetadata].Handler, map[string]any{
+		"ci_id":      "FW-MAIN-001",
+		"attributes": map[string]any{"b": map[string]any{"string": "y"}},
+	})
+	if set.IsError {
+		t.Fatalf("set result is error: %s", resultText(set))
+	}
+	get := callTool(t, tools[ToolGetCIMetadata].Handler, map[string]any{"ci_id": "GHOST-001"})
+	if get.IsError {
+		t.Fatalf("get result is error: %s", resultText(get))
+	}
+	attrs, ok := get.StructuredContent.(map[string]any)["attributes"].(map[string]domain.TypedValue)
+	if !ok || attrs["a"].String == nil || *attrs["a"].String != "legacy" {
+		t.Fatalf("get attributes = %#v, want preserved legacy value", attrs)
 	}
 }
 

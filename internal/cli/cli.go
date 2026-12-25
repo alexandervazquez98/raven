@@ -647,6 +647,16 @@ func runMetadataAdd(args []string, configDir string, stdout, stderr io.Writer) e
 		return err
 	}
 
+	_, inventory, err := loadInventory(configDir)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return err
+	}
+	if _, err := inventory.Get(*ciID); err != nil {
+		fmt.Fprintln(stderr, err)
+		return err
+	}
+
 	sidecar, err := loadMetadata(configDir)
 	if err != nil {
 		fmt.Fprintln(stderr, err)

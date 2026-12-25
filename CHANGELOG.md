@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Metadata writes require a registered CI (issue #36)** — `set_ci_metadata` and `raven metadata add` now return `component not found` and save nothing when the CI ID is not in the inventory; register it with `raven ci add` first. Relationship targets may still be unregistered, and metadata already stored for unregistered CIs remains readable.
+
 ## [0.4.1] - 2026-09-20
 
 ### Added
