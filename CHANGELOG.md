@@ -11,19 +11,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
 ### Added
 
-- **Observed identity check on `record_event` (issue #35, first slice)** — `record_event` and `raven event ingest` accept an optional `observed_ci` object (`category`, `serial_number`, `mac`, `hostname`). A mismatch with the registered CI, or a MAC or hostname registered to another CI, saves nothing; MCP returns an `identity_conflict` error with structured details. Successful `record_event` responses add `identity.status` (`verified`, `partial`, or `unverified`) and `identity.compared_fields`. The observed data is not persisted. Limits are listed in `docs/ai-usage.md`.
+- **Observed identity check on `record_event` (issue #35, first slice / PR #38)** — `record_event` and `raven event ingest` accept an optional `observed_ci` object (`category`, `serial_number`, `mac`, `hostname`). A mismatch with the registered CI, or a MAC or hostname registered to another CI, saves nothing; MCP returns an `identity_conflict` error with structured details. Successful `record_event` responses add `identity.status` (`verified`, `partial`, or `unverified`) and `identity.compared_fields`. The observed data is not persisted. Limits are listed in `docs/ai-usage.md`.
 
 ### Changed
 
-- **Metadata writes require a registered CI (issue #36)** — `set_ci_metadata` and `raven metadata add` now return `component not found` and save nothing when the CI ID is not in the inventory; register it with `raven ci add` first. Relationship targets may still be unregistered, and metadata already stored for unregistered CIs remains readable.
+- **Metadata writes require a registered CI (issue #36 / PR #37)** — **behavior change:** `set_ci_metadata` and `raven metadata add` now return `component not found` and save nothing when the CI ID is not in the inventory; register it with `raven ci add` first. Relationship targets may still be unregistered, and metadata already stored for unregistered CIs remains readable.
 
 ### Security
 
-- **Go 1.26.12 is now the minimum version** — picks up standard library fixes in `net/http` and `crypto/x509` that affect code Raven calls.
-- **`buger/jsonparser` updated to 1.1.2** — fixes a high-severity advisory in an indirect dependency; Raven does not call the affected code.
-- **Repository hardening** — `SECURITY.md` explains how to report vulnerabilities privately, and CI actions are pinned to commit SHAs.
+- **Go 1.26.12 is now the minimum version (issue #41 / PR #42)** — picks up standard library fixes in `net/http` and `crypto/x509` that affect code Raven calls.
+- **`buger/jsonparser` updated to 1.1.2 (PR #42)** — fixes a high-severity advisory in an indirect dependency; Raven does not call the affected code.
+- **Repository hardening (PR #42)** — `SECURITY.md` explains how to report vulnerabilities privately, and CI actions are pinned to commit SHAs.
 
 ## [0.4.1] - 2026-09-20
 
