@@ -89,6 +89,7 @@ func registerTools(srv *mcpserver.MCPServer, svc service.Service) {
 		mcp.WithSchemaAdditionalProperties(false),
 		mcp.WithString("ci_id", mcp.Description("Canonical Raven CI ID when already known.")),
 		mcp.WithObject("ci_ref", mcp.Description("Alias lookup object used when canonical ci_id is unknown."), mcp.Properties(ciRefSchemaProperties()), objectRequired("source", "type", "value"), mcp.AdditionalProperties(false)),
+		mcp.WithObject("observed_ci", mcp.Description("What the source reports about the device. Raven refuses to save the event if it does not match the registered CI. Send only values the source reports; never infer them from event text."), mcp.Properties(observedCISchemaProperties()), mcp.AdditionalProperties(false)),
 		mcp.WithString("id", mcp.Description("Optional event ID. Raven generates one when omitted.")),
 		mcp.WithString("type", mcp.Required(), mcp.Description("Event type, for example observation, diagnosis, network_alert, incident, resolution.")),
 		mcp.WithString("severity", mcp.Required(), mcp.Description("Event severity, for example info, warning, critical.")),
@@ -202,6 +203,13 @@ func ciRefSchemaProperties() map[string]any {
 	}
 }
 
+func observedCISchemaProperties() map[string]any {
+	return map[string]any{
+		"category":      map[string]any{"type": "string", "description": "Observed device category, for example switch or router."},
+		"serial_number": map[string]any{"type": "string", "description": "Observed serial number."},
+	}
+}
+
 func objectRequired(fields ...string) mcp.PropertyOption {
 	return func(schema map[string]any) {
 		schema["required"] = fields
@@ -237,11 +245,15 @@ func handleRecordEvent(svc service.Service) mcpserver.ToolHandlerFunc {
 		if err := request.BindArguments(&input); err != nil {
 			return mcp.NewToolResultError(fmt.Sprintf("invalid record event arguments: %v", err)), nil
 		}
-		event, err := svc.RecordEvent(input)
+		event, identity, err := svc.RecordEventWithIdentity(input)
 		if err != nil {
+			var conflict *service.IdentityConflictError
+			if errors.As(err, &conflict) {
+				return identityConflictResult(conflict), nil
+			}
 			return mcp.NewToolResultError(readableRecordEventError(err)), nil
 		}
-		return mcp.NewToolResultStructuredOnly(map[string]any{"event": event}), nil
+		return mcp.NewToolResultStructuredOnly(map[string]any{"event": event, "identity": identity}), nil
 	}
 }
 
@@ -325,6 +337,35 @@ func handleSetCIMetadata(svc service.Service) mcpserver.ToolHandlerFunc {
 			"relationships": entry.Relationships,
 		}), nil
 	}
+}
+
+// identityConflict is the structured content of a refused record_event.
+type identityConflict struct {
+	Code             string               `json:"code"`
+	Registered       service.RegisteredCI `json:"registered"`
+	Observed         service.ObservedCI   `json:"observed"`
+	MismatchedFields []string             `json:"mismatched_fields"`
+	CIRef            *service.CIRef       `json:"ci_ref,omitempty"`
+	Options          []string             `json:"options"`
+}
+
+func identityConflictResult(conflict *service.IdentityConflictError) *mcp.CallToolResult {
+	options := []string{
+		"Record the event against the correct CI: find it with list_cis, then call record_event with that ci_id.",
+		"If the observed device is not registered, register it as its own CI with `raven ci add --ci-id <ci-id> --category <category> --model <model> --serial-number <serial>`, using a CI ID given by the operator, then record the event with that ci_id.",
+		"If the source reported the device data wrong, confirm the correct values with the operator and call record_event again with the corrected observed_ci.",
+	}
+	text := fmt.Sprintf("%s. Ask the operator how to proceed:\n- %s", conflict.Error(), strings.Join(options, "\n- "))
+	result := mcp.NewToolResultStructured(identityConflict{
+		Code:             "identity_conflict",
+		Registered:       conflict.Registered,
+		Observed:         conflict.Observed,
+		MismatchedFields: conflict.MismatchedFields,
+		CIRef:            conflict.CIRef,
+		Options:          options,
+	}, text)
+	result.IsError = true
+	return result
 }
 
 func readableRecordEventError(err error) string {

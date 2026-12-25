@@ -3,8 +3,11 @@ package ravenmcp
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -71,6 +74,24 @@ func TestNewServerRegistersAgentTools(t *testing.T) {
 		if !contains(requiredCIRef, required) {
 			t.Fatalf("record_event ci_ref required = %v, want %q", requiredCIRef, required)
 		}
+	}
+
+	observedCI, ok := recordTool.InputSchema.Properties["observed_ci"].(map[string]any)
+	if !ok {
+		t.Fatalf("record_event observed_ci schema = %#v, want object schema", recordTool.InputSchema.Properties["observed_ci"])
+	}
+	if observedCI["additionalProperties"] != false {
+		t.Fatalf("record_event observed_ci additionalProperties = %#v, want false", observedCI["additionalProperties"])
+	}
+	observedProps, _ := observedCI["properties"].(map[string]any)
+	for _, field := range []string{"category", "serial_number"} {
+		property, ok := observedProps[field].(map[string]any)
+		if !ok || property["type"] != "string" {
+			t.Fatalf("record_event observed_ci.%s schema = %#v, want string", field, observedProps[field])
+		}
+	}
+	if len(observedProps) != 2 || observedCI["required"] != nil || contains(recordTool.InputSchema.Required, "observed_ci") {
+		t.Fatalf("record_event observed_ci = %#v, want two optional fields", observedCI)
 	}
 
 	resolveTool := tools[ToolResolveCIRef].Tool
@@ -709,6 +730,180 @@ func TestToolNameConstants_NoPrefix(t *testing.T) {
 	for _, c := range cases {
 		if c.got != c.want {
 			t.Errorf("tool constant = %q, want %q", c.got, c.want)
+		}
+	}
+}
+
+func seedSwitchAndRouter(t *testing.T, configDir string) {
+	t.Helper()
+	if err := storage.SaveComponents(app.ComponentsPath(configDir), []domain.Component{
+		{CIID: "RTR-01", Category: "router", Model: "R1", SerialNumber: "RSN-1"},
+		{CIID: "SW-01", Category: "switch", Model: "S1", SerialNumber: "SSN-1"},
+	}); err != nil {
+		t.Fatalf("SaveComponents() error = %v, want nil", err)
+	}
+	if err := storage.SaveAliases(app.AliasesPath(configDir), []domain.Alias{{CIID: "SW-01", Source: "nora", Type: domain.AliasTypeIP, Value: "192.0.2.50"}}); err != nil {
+		t.Fatalf("SaveAliases() error = %v, want nil", err)
+	}
+}
+
+func readDataFiles(t *testing.T, configDir string) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	for _, path := range []string{app.ComponentsPath(configDir), app.AliasesPath(configDir), app.EventsPath(configDir)} {
+		data, err := os.ReadFile(path)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatalf("ReadFile(%s) error = %v, want nil", path, err)
+		}
+		files[path] = string(data)
+	}
+	return files
+}
+
+func recordArgs(externalID string, extra map[string]any) map[string]any {
+	args := map[string]any{
+		"type": "network_alert", "severity": "warning", "summary": "Router losing routes", "source": "nora",
+		"external_id": externalID, "observed_at": "2026-05-29T20:00:00Z",
+	}
+	for key, value := range extra {
+		args[key] = value
+	}
+	return args
+}
+
+func structuredJSON(t *testing.T, result *mcp.CallToolResult) map[string]any {
+	t.Helper()
+	data, err := json.Marshal(result.StructuredContent)
+	if err != nil {
+		t.Fatalf("Marshal(structured) error = %v, want nil", err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(data, &out); err != nil {
+		t.Fatalf("Unmarshal(structured) error = %v, want nil", err)
+	}
+	return out
+}
+
+func TestMCPRecordEventRejectsRouterReportedOnSwitchIP(t *testing.T) {
+	configDir := t.TempDir()
+	seedSwitchAndRouter(t, configDir)
+	tools := NewServer(ServerConfig{ConfigDir: configDir}).ListTools()
+	ciRef := map[string]any{"source": "nora", "type": "ip", "value": "192.0.2.50"}
+
+	first := callTool(t, tools[ToolRecordEvent].Handler, recordArgs("sw-1", map[string]any{"ci_ref": ciRef}))
+	if first.IsError {
+		t.Fatalf("first record is error: %s", resultText(first))
+	}
+	before := readDataFiles(t, configDir)
+
+	result := callTool(t, tools[ToolRecordEvent].Handler, recordArgs("rtr-1", map[string]any{
+		"ci_ref":      ciRef,
+		"observed_ci": map[string]any{"category": "router", "serial_number": "RSN-1"},
+	}))
+
+	if !result.IsError {
+		t.Fatalf("result = %s, want conflict error", resultText(result))
+	}
+	for _, want := range []string{"identity conflict", "SW-01", "category", "serial_number", "not saved"} {
+		if !strings.Contains(resultText(result), want) {
+			t.Fatalf("text = %q, want %q", resultText(result), want)
+		}
+	}
+	got := structuredJSON(t, result)
+	options, _ := got["options"].([]any)
+	if len(options) == 0 {
+		t.Fatalf("options = %#v, want at least one", got["options"])
+	}
+	joined := fmt.Sprint(options...)
+	for _, want := range []string{"ci_id", "raven ci add"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("options = %v, want %q", options, want)
+		}
+	}
+	delete(got, "options")
+	want := map[string]any{
+		"code":              "identity_conflict",
+		"registered":        map[string]any{"ci_id": "SW-01", "category": "switch", "serial_number": "SSN-1"},
+		"observed":          map[string]any{"category": "router", "serial_number": "RSN-1"},
+		"mismatched_fields": []any{"category", "serial_number"},
+		"ci_ref":            map[string]any{"source": "nora", "type": "ip", "value": "192.0.2.50"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("structured = %#v, want %#v", got, want)
+	}
+	if after := readDataFiles(t, configDir); !reflect.DeepEqual(after, before) {
+		t.Fatalf("data files changed: %#v, want %#v", after, before)
+	}
+}
+
+func TestMCPRecordEventConflictByCIIDOmitsUnusedCIRef(t *testing.T) {
+	configDir := t.TempDir()
+	seedSwitchAndRouter(t, configDir)
+	tools := NewServer(ServerConfig{ConfigDir: configDir}).ListTools()
+	before := readDataFiles(t, configDir)
+
+	result := callTool(t, tools[ToolRecordEvent].Handler, recordArgs("rtr-1", map[string]any{
+		"ci_id":       "SW-01",
+		"ci_ref":      map[string]any{"source": "nora", "type": "ip", "value": "192.0.2.50"},
+		"observed_ci": map[string]any{"category": "router"},
+	}))
+
+	if !result.IsError {
+		t.Fatalf("result = %s, want conflict error", resultText(result))
+	}
+	got := structuredJSON(t, result)
+	if _, ok := got["ci_ref"]; ok || got["code"] != "identity_conflict" {
+		t.Fatalf("structured = %#v, want conflict without ci_ref", got)
+	}
+	if after := readDataFiles(t, configDir); !reflect.DeepEqual(after, before) {
+		t.Fatalf("data files changed: %#v, want %#v", after, before)
+	}
+}
+
+func TestMCPRecordEventReportsIdentityStatus(t *testing.T) {
+	configDir := t.TempDir()
+	seedSwitchAndRouter(t, configDir)
+	tools := NewServer(ServerConfig{ConfigDir: configDir}).ListTools()
+
+	tests := []struct {
+		name     string
+		observed any
+		status   string
+		compared []any
+	}{
+		{name: "match", observed: map[string]any{"category": " SWITCH ", "serial_number": "ssn-1"}, status: "verified", compared: []any{"category", "serial_number"}},
+		{name: "no observed data", observed: nil, status: "unverified", compared: []any{}},
+		{name: "blank observed", observed: map[string]any{"category": "  "}, status: "unverified", compared: []any{}},
+	}
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			extra := map[string]any{"ci_id": "SW-01"}
+			if tt.observed != nil {
+				extra["observed_ci"] = tt.observed
+			}
+			result := callTool(t, tools[ToolRecordEvent].Handler, recordArgs(fmt.Sprintf("id-%d", i), extra))
+			if result.IsError {
+				t.Fatalf("result is error: %s", resultText(result))
+			}
+			got := structuredJSON(t, result)
+			want := map[string]any{"status": tt.status, "compared_fields": tt.compared}
+			if !reflect.DeepEqual(got["identity"], want) {
+				t.Fatalf("identity = %#v, want %#v", got["identity"], want)
+			}
+			event, _ := got["event"].(map[string]any)
+			if event["ci_id"] != "SW-01" {
+				t.Fatalf("event = %#v, want SW-01 event", got["event"])
+			}
+		})
+	}
+
+	events, err := os.ReadFile(app.EventsPath(configDir))
+	if err != nil {
+		t.Fatalf("ReadFile(events) error = %v, want nil", err)
+	}
+	for _, unwanted := range []string{"observed_ci", "identity", "compared_fields", "serial_number"} {
+		if strings.Contains(string(events), unwanted) {
+			t.Fatalf("events file contains %q: %s", unwanted, events)
 		}
 	}
 }

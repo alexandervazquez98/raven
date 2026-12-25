@@ -53,6 +53,8 @@ Initial tools:
 
 `record_event` follows the same identity rule as CLI ingest: use `ci_id` only when it is already a Raven canonical ID; otherwise pass upstream identifiers as `ci_ref`.
 
+Send `observed_ci` (`category`, `serial_number`) when the source reports it; never infer it from event text. If Raven returns `identity_conflict`, nothing was saved: ask the operator how to proceed. On success, `identity.status` is `verified` or `unverified`; an `unverified` event was not checked. `raven event ingest` accepts `observed_ci` too and fails on a mismatch.
+
 `list_cis` accepts four optional filter parameters that compose with AND semantics. Omit them (or pass empty values) to keep the default unfiltered behavior.
 
 - `category` (string): exact-match filter on `Component.Category` (for example `network`, `hardware`).
